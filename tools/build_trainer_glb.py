@@ -18,14 +18,12 @@ import sys
 
 import bpy
 
-# Clip name in the GLB -> Mixamo file. The first entry provides the mesh.
-CLIPS = {
-    "idle": "Idle.fbx",
-    "squat": "Air Squat.fbx",
-    "jumping-jacks": "Jumping Jacks.fbx",
-    "push-up": "Push Up.fbx",
-    "situps": "Situps.fbx",
-    "burpee": "Burpee.fbx",
+# Every *.fbx in the input folder becomes a clip named after the file in lower case with dashes
+# ("High Knees.fbx" -> "high-knees"), except these older downloads that keep their app names.
+# Idle.fbx is required: it provides the mesh. Other files may be downloaded "Without Skin".
+RENAMED = {
+    "Air Squat.fbx": "squat",
+    "Push Up.fbx": "push-up",
 }
 MAX_TEXTURE_PX = 1024
 # Mixamo's FBX units come out ~2x too big; scale the character to a normal standing height (m).
@@ -45,6 +43,16 @@ def import_fbx(path):
     arm = next(o for o in new if o.type == "ARMATURE")
     return arm, new
 
+
+def clip_name(fname):
+    return RENAMED.get(fname) or "-".join(os.path.splitext(fname)[0].lower().split())
+
+
+fbx_files = sorted(f for f in os.listdir(src_dir) if f.lower().endswith(".fbx"))
+if "Idle.fbx" not in fbx_files:
+    sys.exit(f"Idle.fbx is missing from {src_dir}")
+fbx_files.remove("Idle.fbx")
+CLIPS = {"idle": "Idle.fbx", **{clip_name(f): f for f in fbx_files}}
 
 main_arm = None
 actions = {}

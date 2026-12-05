@@ -37,19 +37,20 @@ class VoiceCoach(context: Context) {
 
   fun announce(cue: Cue) {
     when (cue) {
-      is Cue.GetReady -> say("Get ready. First up: ${cue.first.name}.")
+      is Cue.GetReady -> say(CoachLines.getReady(cue.first))
       is Cue.StartWork -> {
         beep(ToneGenerator.TONE_PROP_BEEP2, 400)
-        say("${cue.exercise.name}. Go!")
+        say(CoachLines.startWork(cue.exercise, cue.seconds, cue.isLast))
       }
       is Cue.StartRest -> {
         beep(ToneGenerator.TONE_PROP_ACK, 300)
-        say("Rest. Next: ${cue.next.name}.")
+        say(CoachLines.startRest(cue.next, cue.seconds))
       }
+      Cue.Halfway -> say(CoachLines.halfway())
       is Cue.Countdown -> beep(ToneGenerator.TONE_PROP_BEEP, 150)
       Cue.Finished -> {
         beep(ToneGenerator.TONE_CDMA_CONFIRM, 600)
-        say("Workout complete. Nice work!")
+        say(CoachLines.finished())
       }
     }
   }

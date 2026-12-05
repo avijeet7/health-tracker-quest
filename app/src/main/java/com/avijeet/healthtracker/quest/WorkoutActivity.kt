@@ -41,8 +41,9 @@ import kotlinx.coroutines.launch
 
 /**
  * Mixed-reality workout timer: passthrough on, one floating panel in the user's room, voice and
- * beep cues. The panel sits off to the side at a comfortable distance; hold "Move panel" (or the
- * handle bar under it) and point to drag it, release to leave it there.
+ * beep cues. The panel sits off to the side at a comfortable distance; pinch and hold it anywhere
+ * that isn't a button (or the Move button, or the handle bar under it) to drag it, release to
+ * leave it there.
  */
 class WorkoutActivity : AppSystemActivity() {
   private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -82,6 +83,7 @@ class WorkoutActivity : AppSystemActivity() {
         )
     trainer = Trainer.create(assets.list(""), systemManager.findSystem<SceneObjectSystem>())
     trainer?.let { t ->
+      _trainerView.value = t.viewAngleDeg
       activityScope.launch {
         controller.screen.collect { screen ->
           val (clip, frozen) = TrainerClips.forState(screen)
@@ -111,30 +113,42 @@ class WorkoutActivity : AppSystemActivity() {
     drag?.let { updateDrag(it, head) }
   }
 
-  // ---- "Move panel": hold the button, the panel follows your pointer, release to drop it. ----
+  // ---- Moving the panel: pinch/press and hold on it, it follows your pointer, release to drop. ----
 
   private class Drag(val pointer: Entity, val distance: Float, val offset: Vector3)
 
   private var drag: Drag? = null
-  private var dragStartPending = false
+  @Volatile private var dragStartPending = false
+  /** The panel UI reports the pinch/press as held. Hands only report it this way. */
+  @Volatile private var dragHeldByUi = false
   private val _panelMoving = MutableStateFlow(false)
 
-  /** Called when the "Move panel" button is pressed (not released). */
-  private fun requestDrag() {
+  /** The panel (background or Move button) was pressed: start dragging on the next frame. */
+  private fun onDragPress() {
+    dragHeldByUi = true
     dragStartPending = true
+  }
+
+  /** The pinch/press was released: the panel stays where it is. */
+  private fun onDragRelease() {
+    dragHeldByUi = false
   }
 
   private fun beginDrag() {
     val panelEntity = panel ?: return
     val panelPos = panelEntity.getComponent<Transform>().transform.t
-    // The hand or controller doing the pressing: trigger/pinch held, pointing closest to the panel.
+    // The hand or controller doing the pressing: the active one aiming most directly at the panel,
+    // preferring one with its trigger/grip held. (A hand's pinch doesn't show up as a button.)
     val pointer =
         Query.where { has(Controller.id) }
             .eval()
-            .filter { it.isLocal() && isHolding(it.getComponent<Controller>()) }
-            .maxByOrNull { aimAt(it.getComponent<Transform>().transform, panelPos) }
+            .filter { it.isLocal() && it.getComponent<Controller>().isActive }
+            .maxByOrNull {
+              val held = if (isHolding(it.getComponent<Controller>())) 1f else 0f
+              held + aimAt(it.getComponent<Transform>().transform, panelPos)
+            }
     if (pointer == null) {
-      Log.w(TAG, "Move panel pressed but no hand/controller is holding a button")
+      Log.w(TAG, "Panel pressed but no active hand/controller found")
       return
     }
     val p = pointer.getComponent<Transform>().transform
@@ -145,19 +159,28 @@ class WorkoutActivity : AppSystemActivity() {
     val hit = p.t + fwd * distance
     drag = Drag(pointer, distance, panelPos - hit)
     _panelMoving.value = true
+    Log.i(TAG, "Panel drag started with ${pointer.getComponent<Controller>().type}")
   }
 
   private fun updateDrag(d: Drag, head: Pose) {
     val c = d.pointer.tryGetComponent<Controller>()
     val panelEntity = panel
-    if (c == null || !c.isActive || !isHolding(c) || panelEntity == null) {
+    val held = dragHeldByUi || (c != null && isHolding(c))
+    if (c == null || !c.isActive || !held || panelEntity == null) {
       drag = null
       _panelMoving.value = false
       return
     }
     val p = d.pointer.getComponent<Transform>().transform
     val target = p.t + (p.q * Vector3.Forward) * d.distance + d.offset
-    val pos = Vector3(target.x, target.y.coerceIn(0.4f, 2.6f), target.z)
+    val current = panelEntity.getComponent<Transform>().transform.t
+    // Ease toward the target so hand-tracking jitter doesn't shake the panel.
+    val pos =
+        Vector3(
+            current.x + (target.x - current.x) * DRAG_SMOOTHING,
+            (current.y + (target.y - current.y) * DRAG_SMOOTHING).coerceIn(0.4f, 2.6f),
+            current.z + (target.z - current.z) * DRAG_SMOOTHING,
+        )
     panelEntity.setComponent(Transform(Pose(pos, facing(head, pos))))
   }
 
@@ -174,6 +197,16 @@ class WorkoutActivity : AppSystemActivity() {
     val to = target - pointer.t
     val len = sqrt(to.x * to.x + to.y * to.y + to.z * to.z).coerceAtLeast(0.001f)
     return (fwd.x * to.x + fwd.y * to.y + fwd.z * to.z) / len
+  }
+
+  // ---- Trainer view ----
+
+  private val _trainerView = MutableStateFlow<Float?>(null)
+
+  private fun turnTrainer() {
+    val t = trainer ?: return
+    t.turn()
+    _trainerView.value = t.viewAngleDeg
   }
 
   override fun onPause() {
@@ -202,8 +235,12 @@ class WorkoutActivity : AppSystemActivity() {
                         onTogglePause = controller::togglePause,
                         onSkip = controller::skip,
                         onStop = controller::stop,
+                        onPrevious = controller::previous,
                         panelMoving = _panelMoving,
-                        onMovePressed = ::requestDrag,
+                        onDragPress = ::onDragPress,
+                        onDragRelease = ::onDragRelease,
+                        trainerView = _trainerView,
+                        onTurnTrainer = ::turnTrainer,
                     )
                   }
                 }
@@ -260,6 +297,8 @@ class WorkoutActivity : AppSystemActivity() {
     const val PANEL_DISTANCE_M = 2.0f
     const val PANEL_SIDE_ANGLE_DEG = 30f
     const val PANEL_BELOW_EYES_M = 0.2f
+    /** Fraction of the way to the pointer target the panel moves each frame while dragged. */
+    const val DRAG_SMOOTHING = 0.35f
     // The trainer stands on the floor to the left, opposite the panel.
     const val TRAINER_DISTANCE_M = 2.3f
     const val TRAINER_SIDE_ANGLE_DEG = -25f

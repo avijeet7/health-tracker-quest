@@ -26,6 +26,25 @@ object TrainerClips {
   const val SITUPS = "situps"
   const val BURPEE = "burpee"
 
+  // Expected clips not downloaded yet: save the Mixamo FBX as e.g. "High Knees.fbx" (the clip name
+  // is the file name in lower case with dashes). Until then these fall back (see FALLBACK) or idle.
+  const val HIGH_KNEES = "high-knees"
+  const val BUTT_KICKS = "butt-kicks"
+  const val LUNGE = "lunge"
+  const val SHADOW_BOXING = "shadow-boxing"
+  const val SKATERS = "skaters"
+  const val OBLIQUE_CRUNCH = "oblique-crunch"
+  const val ARM_CIRCLES = "arm-circles"
+  const val CALF_RAISES = "calf-raises"
+  const val MARCH = "march"
+  const val CRUNCH = "crunch"
+  const val PLANK = "plank"
+  const val GLUTE_BRIDGE = "glute-bridge"
+  const val MOUNTAIN_CLIMBER = "mountain-climber"
+
+  /** A similar clip to show when the exact one isn't in the model. */
+  val FALLBACK = mapOf(CRUNCH to SITUPS, HIGH_KNEES to MARCH, BUTT_KICKS to MARCH)
+
   /** Which clip the trainer plays for a session state, and whether it is frozen. */
   fun forState(screen: Screen): Pair<String, Boolean> =
       when (screen) {
@@ -56,7 +75,11 @@ class Trainer private constructor(val entity: Entity) {
   /** Shows [requestedClip] (or idle when the model doesn't have it), frozen if [freeze]. */
   fun show(requestedClip: String, freeze: Boolean) {
     val name =
-        if (tracks.isEmpty() || requestedClip in tracks) requestedClip else TrainerClips.IDLE
+        when {
+          tracks.isEmpty() || requestedClip in tracks -> requestedClip
+          TrainerClips.FALLBACK[requestedClip] in tracks -> TrainerClips.FALLBACK.getValue(requestedClip)
+          else -> TrainerClips.IDLE
+        }
     val now = System.currentTimeMillis()
     var changed = false
     if (name != clip) {
@@ -97,14 +120,33 @@ class Trainer private constructor(val entity: Entity) {
     entity.setComponent(Transform(Pose(Vector3(t.t.x, FLOOR_Y, t.t.z), facing(head, t.t.x, t.t.z))))
   }
 
+  /** Extra turn on top of facing the user, so the user can see the move from the side or back. */
+  var viewAngleDeg = 0f
+    private set
+
+  /** Turns the trainer a further [TURN_STEP_DEG] degrees; a full circle comes back to the front. */
+  fun turn() {
+    viewAngleDeg = (viewAngleDeg + TURN_STEP_DEG) % 360f
+  }
+
   private fun facing(head: Pose, x: Float, z: Float): Quaternion {
-    // The model faces +Z; turn +Z toward the user.
+    // The model faces +Z; turn +Z toward the user, then add the chosen view angle.
     val yaw = Math.toDegrees(atan2((head.t.x - x).toDouble(), (head.t.z - z).toDouble()))
-    return Quaternion(0f, yaw.toFloat(), 0f)
+    return Quaternion(0f, yaw.toFloat() + viewAngleDeg, 0f)
   }
 
   companion object {
     const val ASSET = "trainer.glb"
+    const val TURN_STEP_DEG = 45f
+
+    /** Short name for a view angle, shown on the turn button. */
+    fun viewName(angleDeg: Float): String =
+        when (((angleDeg % 360f) + 360f) % 360f) {
+          0f -> "front"
+          90f, 270f -> "side"
+          180f -> "back"
+          else -> "angle"
+        }
     private const val TAG = "Trainer"
     private const val FLOOR_Y = 0f
 

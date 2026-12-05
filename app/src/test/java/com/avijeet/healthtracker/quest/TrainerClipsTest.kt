@@ -1,6 +1,7 @@
 package com.avijeet.healthtracker.quest
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TrainerClipsTest {
@@ -9,7 +10,7 @@ class TrainerClipsTest {
           "t",
           "Test",
           "",
-          listOf(Step(Exercises.squats, 10, 5), Step(Exercises.highKnees, 10, 0)),
+          listOf(Step(Exercises.squats, 10, 5), Step(Exercise("Stretch", "no clip"), 10, 0)),
       )
 
   private fun running(phase: Phase, index: Int, paused: Boolean = false) =
@@ -27,6 +28,11 @@ class TrainerClipsTest {
   @Test
   fun exercisesWithoutAClipIdle() {
     assertEquals(TrainerClips.IDLE to false, TrainerClips.forState(running(Phase.Work, 1)))
+  }
+
+  @Test
+  fun everyBuiltInExerciseNamesAClip() {
+    Workouts.all.flatMap { it.steps }.forEach { assertTrue(it.exercise.name, it.exercise.animation != null) }
   }
 
   @Test

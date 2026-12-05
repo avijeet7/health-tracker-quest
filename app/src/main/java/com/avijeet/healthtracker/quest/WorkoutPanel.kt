@@ -15,8 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +55,7 @@ private val Accent = Color(0xFF4ADE80)
 private val RestColor = Color(0xFF60A5FA)
 private val PausedColor = Color(0xFFFBBF24)
 private val PanelBg = Color(0xE6121418)
+private val PanelBgMoving = Color(0xE61B2A22)
 private val CardBg = Color(0xFF1F2329)
 private val TextDim = Color(0xFFB0B7C3)
 private val TextFaint = Color(0xFF8B93A1)
@@ -62,36 +67,64 @@ fun WorkoutPanel(
     onTogglePause: () -> Unit,
     onSkip: () -> Unit,
     onStop: () -> Unit,
+    onPrevious: () -> Unit,
     panelMoving: StateFlow<Boolean>,
-    onMovePressed: () -> Unit,
+    onDragPress: () -> Unit,
+    onDragRelease: () -> Unit,
+    /** The trainer's view angle in degrees, or null when the app runs without a trainer. */
+    trainerView: StateFlow<Float?>,
+    onTurnTrainer: () -> Unit,
 ) {
   val current by screen.collectAsState()
   val moving by panelMoving.collectAsState()
-  val move: @Composable () -> Unit = { MoveButton(moving, onMovePressed) }
+  val view by trainerView.collectAsState()
+  val tools: @Composable () -> Unit = {
+    view?.let { TurnButton(it, onTurnTrainer) }
+    Spacer(Modifier.width(8.dp))
+    MoveButton(moving, onDragPress, onDragRelease)
+  }
   MaterialTheme(colorScheme = darkColorScheme(primary = Accent)) {
     Box(
         Modifier.fillMaxSize()
             .clip(RoundedCornerShape(20.dp))
-            .background(PanelBg)
-            .padding(16.dp)
+            .background(if (moving) PanelBgMoving else PanelBg)
     ) {
-      when (val s = current) {
-        Screen.Home -> HomeScreen(onStart, move)
-        is Screen.Running -> RunningScreen(s, onTogglePause, onSkip, onStop, move)
+      // Grab surface behind the content: pinch (or trigger) and hold anywhere that isn't a button
+      // to drag the panel; let go to leave it there. Buttons sit on top, so they still just click.
+      Box(
+          Modifier.matchParentSize().pointerInput(Unit) {
+            detectTapGestures(
+                onPress = {
+                  onDragPress()
+                  tryAwaitRelease()
+                  onDragRelease()
+                }
+            )
+          }
+      )
+      Box(Modifier.fillMaxSize().padding(16.dp)) {
+        when (val s = current) {
+          Screen.Home -> HomeScreen(onStart, tools)
+          is Screen.Running -> RunningScreen(s, onTogglePause, onSkip, onStop, onPrevious, tools)
+        }
       }
     }
   }
 }
 
 @Composable
-private fun HomeScreen(onStart: (Workout) -> Unit, move: @Composable () -> Unit) {
+private fun HomeScreen(onStart: (Workout) -> Unit, tools: @Composable () -> Unit) {
   Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
       Column(Modifier.weight(1f)) {
         Text("Choose a workout", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        Text("Clear some floor space around you first.", fontSize = 12.sp, color = TextDim)
+        Text(
+            "Clear some floor space first. Pinch and hold the panel to move it.",
+            fontSize = 12.sp,
+            color = TextDim,
+        )
       }
-      move()
+      tools()
     }
     Spacer(Modifier.height(10.dp))
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -130,7 +163,8 @@ private fun RunningScreen(
     onTogglePause: () -> Unit,
     onSkip: () -> Unit,
     onStop: () -> Unit,
-    move: @Composable () -> Unit,
+    onPrevious: () -> Unit,
+    tools: @Composable () -> Unit,
 ) {
   val (workout, state) = running
   val steps = workout.steps
@@ -174,7 +208,7 @@ private fun RunningScreen(
       Spacer(Modifier.weight(1f))
       Text("${state.stepIndex + 1} / ${steps.size}", fontSize = 13.sp, color = TextDim)
       Spacer(Modifier.width(10.dp))
-      move()
+      tools()
     }
     Text(
         step.exercise.name,
@@ -215,13 +249,14 @@ private fun RunningScreen(
     )
     Spacer(Modifier.weight(1f))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      SecondaryButton("⏮  Prev", onPrevious, Modifier.weight(1f))
       PrimaryButton(
           if (state.paused) "▶  Resume" else "❚❚  Pause",
           onTogglePause,
           Modifier.weight(1.5f),
           container = if (state.paused) Accent else PausedColor,
       )
-      SecondaryButton("Skip", onSkip, Modifier.weight(1f))
+      SecondaryButton("Skip  ⏭", onSkip, Modifier.weight(1f))
       SecondaryButton("Stop", onStop, Modifier.weight(1f))
     }
   }
@@ -256,28 +291,45 @@ private fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifie
   }
 }
 
-/**
- * Hold to drag the panel: reacts as soon as it's pressed (the activity then follows the pointer
- * that pressed it until the trigger or pinch is released), not on click.
- */
+/** Hold to drag the panel, like the panel background: press starts the drag, release ends it. */
 @Composable
-private fun MoveButton(moving: Boolean, onPressed: () -> Unit) {
+private fun MoveButton(moving: Boolean, onPress: () -> Unit, onRelease: () -> Unit) {
   val source = remember { MutableInteractionSource() }
   val pressed by source.collectIsPressedAsState()
-  LaunchedEffect(pressed) { if (pressed) onPressed() }
+  var wasPressed by remember { mutableStateOf(false) }
+  LaunchedEffect(pressed) {
+    if (pressed) onPress() else if (wasPressed) onRelease()
+    wasPressed = pressed
+  }
+  ToolButton(if (moving) "Release to place" else "✥  Move", source, highlighted = moving) {}
+}
+
+/** Turns the trainer 45 degrees per tap, to watch the move from the side or back. */
+@Composable
+private fun TurnButton(angleDeg: Float, onTurn: () -> Unit) {
+  ToolButton("↻  Trainer: ${Trainer.viewName(angleDeg)}", null, highlighted = false, onClick = onTurn)
+}
+
+@Composable
+private fun ToolButton(
+    text: String,
+    source: MutableInteractionSource?,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+) {
   Button(
-      onClick = {},
+      onClick = onClick,
       interactionSource = source,
       modifier = Modifier.height(30.dp),
       shape = RoundedCornerShape(10.dp),
       contentPadding = PaddingValues(horizontal = 12.dp),
       colors =
           ButtonDefaults.buttonColors(
-              containerColor = if (moving) Accent else CardBg,
-              contentColor = if (moving) Color.Black else Color.White,
+              containerColor = if (highlighted) Accent else CardBg,
+              contentColor = if (highlighted) Color.Black else Color.White,
           ),
   ) {
-    Text(if (moving) "Release to place" else "✥  Move panel", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
   }
 }
 

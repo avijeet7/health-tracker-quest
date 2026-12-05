@@ -34,24 +34,24 @@ data class Workout(
 
 object Exercises {
   val jumpingJacks = Exercise("Jumping jacks", "Jump feet wide while raising your arms overhead, then back.", animation = TrainerClips.JUMPING_JACKS)
-  val highKnees = Exercise("High knees", "Run in place, driving each knee up to hip height.")
+  val highKnees = Exercise("High knees", "Run in place, driving each knee up to hip height.", animation = TrainerClips.HIGH_KNEES)
   val squats = Exercise("Squats", "Feet shoulder-width apart, sit back and down, chest up, then stand.", animation = TrainerClips.SQUAT)
-  val buttKicks = Exercise("Butt kicks", "Jog in place, kicking your heels up toward your glutes.")
-  val lunges = Exercise("Alternating lunges", "Step forward, lower until both knees bend 90°, push back. Switch legs.")
-  val shadowBoxing = Exercise("Shadow boxing", "Light on your feet, throw quick straight punches. Keep your guard up.")
-  val skaters = Exercise("Skaters", "Leap side to side, landing on one foot like a speed skater.")
-  val obliqueCrunches = Exercise("Standing oblique crunches", "Hands behind head, bring knee up to the same-side elbow.")
-  val armCircles = Exercise("Arm circles", "Arms straight out to the sides, make small circles. Switch direction halfway.")
-  val calfRaises = Exercise("Calf raises", "Rise up onto your toes, pause, lower slowly.")
-  val marching = Exercise("March in place", "Lift your knees and swing your arms at an easy, steady pace.")
+  val buttKicks = Exercise("Butt kicks", "Jog in place, kicking your heels up toward your glutes.", animation = TrainerClips.BUTT_KICKS)
+  val lunges = Exercise("Alternating lunges", "Step forward, lower until both knees bend 90°, push back. Switch legs.", animation = TrainerClips.LUNGE)
+  val shadowBoxing = Exercise("Shadow boxing", "Light on your feet, throw quick straight punches. Keep your guard up.", animation = TrainerClips.SHADOW_BOXING)
+  val skaters = Exercise("Skaters", "Leap side to side, landing on one foot like a speed skater.", animation = TrainerClips.SKATERS)
+  val obliqueCrunches = Exercise("Standing oblique crunches", "Hands behind head, bring knee up to the same-side elbow.", animation = TrainerClips.OBLIQUE_CRUNCH)
+  val armCircles = Exercise("Arm circles", "Arms straight out to the sides, make small circles. Switch direction halfway.", animation = TrainerClips.ARM_CIRCLES)
+  val calfRaises = Exercise("Calf raises", "Rise up onto your toes, pause, lower slowly.", animation = TrainerClips.CALF_RAISES)
+  val marching = Exercise("March in place", "Lift your knees and swing your arms at an easy, steady pace.", animation = TrainerClips.MARCH)
 
   val pushUps = Exercise("Push-ups", "Hands under shoulders, body straight, lower your chest and push up. Knees down is fine.", floor = true, animation = TrainerClips.PUSH_UP)
-  val crunches = Exercise("Crunches", "On your back, knees bent, lift your shoulders off the floor, then lower.", floor = true, animation = TrainerClips.SITUPS)
+  val crunches = Exercise("Crunches", "On your back, knees bent, lift your shoulders off the floor, then lower.", floor = true, animation = TrainerClips.CRUNCH)
   val sitUps = Exercise("Sit-ups", "On your back, knees bent, roll all the way up to sitting, then down with control.", floor = true, animation = TrainerClips.SITUPS)
   val burpees = Exercise("Burpees", "Squat, kick your feet back to a plank, jump them in, then jump up with arms overhead.", floor = true, animation = TrainerClips.BURPEE)
-  val plank = Exercise("Plank", "On forearms and toes, body in a straight line. Hold and breathe.", floor = true)
-  val gluteBridges = Exercise("Glute bridges", "On your back, knees bent, lift your hips up, squeeze, lower.", floor = true)
-  val mountainClimbers = Exercise("Mountain climbers", "In a push-up position, drive your knees to your chest one at a time.", floor = true)
+  val plank = Exercise("Plank", "On forearms and toes, body in a straight line. Hold and breathe.", floor = true, animation = TrainerClips.PLANK)
+  val gluteBridges = Exercise("Glute bridges", "On your back, knees bent, lift your hips up, squeeze, lower.", floor = true, animation = TrainerClips.GLUTE_BRIDGE)
+  val mountainClimbers = Exercise("Mountain climbers", "In a push-up position, drive your knees to your chest one at a time.", floor = true, animation = TrainerClips.MOUNTAIN_CLIMBER)
 }
 
 object Workouts {

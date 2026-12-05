@@ -52,10 +52,10 @@ class WorkoutController(
     val s = session ?: return
     if (s.state.paused) {
       s.resume()
-      coach.say("Resume.")
+      coach.say(CoachLines.resume())
     } else {
       s.pause()
-      coach.say("Paused.")
+      coach.say(CoachLines.paused())
     }
     publish()
   }
@@ -68,6 +68,11 @@ class WorkoutController(
 
   fun skip() {
     session?.skip()?.forEach(coach::announce)
+    publish()
+  }
+
+  fun previous() {
+    session?.previous()?.forEach(coach::announce)
     publish()
   }
 
