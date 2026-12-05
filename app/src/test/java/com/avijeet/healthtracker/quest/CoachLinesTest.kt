@@ -54,7 +54,11 @@ class CoachLinesTest {
     val said = mutableSetOf<String>()
     for (seed in 0 until 300) {
       CoachLines.random = Random(seed)
-      for (workout in Workouts.all) {
+      // Each full workout, and a random selection of its exercises (setup screen).
+      val rnd = Random(seed)
+      val workouts =
+          Workouts.all + Workouts.all.map { w -> w.copy(steps = w.steps.filter { rnd.nextBoolean() }) }
+      for (workout in workouts.filter { it.steps.isNotEmpty() }) {
         val steps = workout.steps
         said += CoachLines.getReady(steps.first().exercise)
         steps.forEachIndexed { i, s ->

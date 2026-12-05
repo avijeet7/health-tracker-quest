@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,13 +68,23 @@ private val PanelBg = Color(0xE6121418)
 private val PanelBgMoving = Color(0xE61B2A22)
 private val CardBg = Color(0xFF1F2329)
 private val ToolBg = Color(0xFF2A3038)
+private val PreviewBg = Color(0xFF24402E)
 private val TextDim = Color(0xFFB0B7C3)
 private val TextFaint = Color(0xFF8B93A1)
 
 @Composable
 fun WorkoutPanel(
     screen: StateFlow<Screen>,
-    onStart: (Workout) -> Unit,
+    onChoose: (Workout) -> Unit,
+    onBack: () -> Unit,
+    onToggleExercise: (Int) -> Unit,
+    onPreview: (Int) -> Unit,
+    onStart: () -> Unit,
+    /** Bundled trainer models; empty when the app has none. */
+    trainers: List<TrainerModel>,
+    /** The chosen model's id, or null for no trainer. */
+    selectedTrainer: StateFlow<String?>,
+    onSelectTrainer: (String?) -> Unit,
     onTogglePause: () -> Unit,
     onSkip: () -> Unit,
     onStop: () -> Unit,
@@ -87,6 +99,7 @@ fun WorkoutPanel(
   val current by screen.collectAsState()
   val moving by panelMoving.collectAsState()
   val view by trainerView.collectAsState()
+  val trainerId by selectedTrainer.collectAsState()
   MaterialTheme(colorScheme = darkColorScheme(primary = Accent)) {
     Column(
         Modifier.fillMaxSize()
@@ -96,7 +109,8 @@ fun WorkoutPanel(
     ) {
       Box(Modifier.weight(1f).fillMaxWidth()) {
         when (val s = current) {
-          Screen.Home -> HomeScreen(onStart)
+          Screen.Home -> HomeScreen(onChoose, trainers, trainerId, onSelectTrainer)
+          is Screen.Setup -> SetupScreen(s, onBack, onToggleExercise, onPreview, onStart)
           is Screen.Running -> RunningScreen(s, onStop)
         }
       }
@@ -123,13 +137,34 @@ fun WorkoutPanel(
 }
 
 @Composable
-private fun HomeScreen(onStart: (Workout) -> Unit) {
+private fun HomeScreen(
+    onChoose: (Workout) -> Unit,
+    trainers: List<TrainerModel>,
+    trainerId: String?,
+    onSelectTrainer: (String?) -> Unit,
+) {
   Column(Modifier.fillMaxSize()) {
     Text("Choose a workout", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
     Text("Clear some floor space around you first.", fontSize = 12.sp, color = TextDim)
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(8.dp))
     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      items(Workouts.all, key = { it.id }) { workout -> WorkoutCard(workout) { onStart(workout) } }
+      items(Workouts.all, key = { it.id }) { workout -> WorkoutCard(workout) { onChoose(workout) } }
+    }
+    if (trainers.isNotEmpty()) {
+      Spacer(Modifier.height(8.dp))
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Trainer", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextDim)
+        Spacer(Modifier.width(10.dp))
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          trainers.forEach { model ->
+            Chip(model.displayName, selected = model.id == trainerId) { onSelectTrainer(model.id) }
+          }
+          Chip("None", selected = trainerId == null) { onSelectTrainer(null) }
+        }
+      }
     }
   }
 }
@@ -154,11 +189,99 @@ private fun WorkoutCard(workout: Workout, onClick: () -> Unit) {
       )
       Text(workout.description, fontSize = 12.sp, color = TextFaint)
     }
+    DrawnIcon(Icon.Next, Accent)
+  }
+}
+
+/**
+ * The step between choosing a workout and starting it: its exercises (tap one to have the trainer
+ * demonstrate it, toggle one to leave it out) and a big Start button.
+ */
+@Composable
+private fun SetupScreen(
+    setup: Screen.Setup,
+    onBack: () -> Unit,
+    onToggleExercise: (Int) -> Unit,
+    onPreview: (Int) -> Unit,
+    onStart: () -> Unit,
+) {
+  val workout = setup.workout
+  val chosen = setup.chosen()
+  Column(Modifier.fillMaxSize()) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-      Text("Start", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Accent)
-      Spacer(Modifier.width(6.dp))
-      DrawnIcon(Icon.Play, Accent)
+      Chip("Back", selected = false, icon = Icon.Previous, onClick = onBack)
+      Spacer(Modifier.width(12.dp))
+      Column(Modifier.weight(1f)) {
+        Text(
+            workout.title,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text("Tap an exercise to see it", fontSize = 12.sp, color = TextDim)
+      }
     }
+    Spacer(Modifier.height(8.dp))
+    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      items(workout.steps.size) { i ->
+        val step = workout.steps[i]
+        val included = i in setup.included
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (setup.previewIndex == i) PreviewBg else CardBg)
+                .clickable { onPreview(i) }
+                .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(Modifier.weight(1f)) {
+            Text(
+                step.exercise.name,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (included) Color.White else TextFaint,
+            )
+            Text(
+                "${step.workSeconds} s" + if (step.exercise.floor) " · floor" else "",
+                fontSize = 11.sp,
+                color = TextFaint,
+            )
+          }
+          Chip(if (included) "Included" else "Skipped", selected = included) { onToggleExercise(i) }
+        }
+      }
+    }
+    Spacer(Modifier.height(8.dp))
+    BarButton(
+        "Start · ${chosen.steps.size} exercises · ${formatMinutes(chosen.totalSeconds)}",
+        Icon.Play,
+        onClick = onStart,
+        modifier = Modifier.fillMaxWidth(),
+        container = Accent,
+        content = Color.Black,
+    )
+  }
+}
+
+/** A small pill button: trainer choice, include/skip, back. */
+@Composable
+private fun Chip(text: String, selected: Boolean, icon: Icon? = null, onClick: () -> Unit) {
+  val fg = if (selected) Color.Black else Color.White
+  Row(
+      Modifier.height(36.dp)
+          .clip(RoundedCornerShape(18.dp))
+          .background(if (selected) Accent else ToolBg)
+          .clickable(onClick = onClick)
+          .padding(horizontal = 14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    if (icon != null) {
+      DrawnIcon(icon, fg)
+      Spacer(Modifier.width(6.dp))
+    }
+    Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1)
   }
 }
 

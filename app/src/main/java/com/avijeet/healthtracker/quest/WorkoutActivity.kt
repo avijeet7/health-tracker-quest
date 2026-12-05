@@ -52,6 +52,8 @@ class WorkoutActivity : AppSystemActivity() {
   private var trainer: Trainer? = null
   /** True when the panel should be moved next to the user on the next frame with tracking. */
   private var placePanelPending = true
+  /** True when the trainer should be put on the floor beside the user on the next frame. */
+  private var placeTrainerPending = false
 
   override fun registerFeatures(): List<SpatialFeature> {
     val features = mutableListOf<SpatialFeature>(VRFeature(this), ComposeFeature())
@@ -77,14 +79,11 @@ class WorkoutActivity : AppSystemActivity() {
             // Moved only with its "Hold to move panel" button (no system grab bar).
             Transform(Pose(Vector3(0.9f, 1.4f, -1.8f))),
         )
-    trainer = Trainer.create(assets.list(""), systemManager.findSystem<SceneObjectSystem>())
-    trainer?.let { t ->
-      _trainerView.value = t.viewAngleDeg
-      activityScope.launch {
-        controller.screen.collect { screen ->
-          val (clip, frozen) = TrainerClips.forState(screen)
-          t.show(clip, frozen)
-        }
+    selectTrainer(_selectedTrainer.value, remember = false)
+    activityScope.launch {
+      controller.screen.collect { screen ->
+        val (clip, frozen) = TrainerClips.forState(screen)
+        trainer?.show(clip, frozen)
       }
     }
   }
@@ -96,10 +95,14 @@ class WorkoutActivity : AppSystemActivity() {
     if (head.t.y < 0.3f) return
     if (placePanelPending) {
       panel?.let { placeBeside(it, head) }
+      placePanelPending = false
+      placeTrainerPending = true
+    }
+    if (placeTrainerPending) {
       trainer?.let { t ->
         groundPoint(head, TRAINER_DISTANCE_M, TRAINER_SIDE_ANGLE_DEG)?.let { (x, z) -> t.placeAt(x, z, head) }
       }
-      placePanelPending = false
+      placeTrainerPending = false
     }
     trainer?.keepGrounded(head)
     if (dragStartPending) {
@@ -215,9 +218,44 @@ class WorkoutActivity : AppSystemActivity() {
     return (fwd.x * to.x + fwd.y * to.y + fwd.z * to.z) / len
   }
 
-  // ---- Trainer view ----
+  // ---- Trainer: which model, and its view angle ----
 
+  private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
+  private val trainerModels by lazy { TrainerModel.available(assets.list(TrainerModel.DIR)) }
+  /** The chosen model: the saved choice if it is still bundled, else the first one; null for none. */
+  private val _selectedTrainer by lazy {
+    val saved = prefs.getString(PREF_TRAINER, null)
+    MutableStateFlow(
+        when {
+          saved == NO_TRAINER -> null
+          trainerModels.any { it.id == saved } -> saved
+          else -> trainerModels.firstOrNull()?.id
+        })
+  }
   private val _trainerView = MutableStateFlow<Float?>(null)
+
+  /** Swaps the trainer for model [id] (null: none), in the same spot and facing the same way. */
+  private fun selectTrainer(id: String?, remember: Boolean = true) {
+    if (remember) prefs.edit().putString(PREF_TRAINER, id ?: NO_TRAINER).apply()
+    _selectedTrainer.value = id
+    val old = trainer
+    if (old != null && old.model.id == id) return
+    val pose = old?.pose()
+    old?.destroy()
+    val model = trainerModels.firstOrNull { it.id == id }
+    trainer =
+        model?.let { m ->
+          Trainer.create(m, systemManager.findSystem<SceneObjectSystem>()).also { t ->
+            t.viewAngleDeg = old?.viewAngleDeg ?: 0f
+            // Same spot as the previous trainer; otherwise beside the user once tracking runs.
+            if (pose != null) t.entity.setComponent(Transform(pose)) else placeTrainerPending = !placePanelPending
+            val (clip, frozen) = TrainerClips.forState(controller.screen.value)
+            t.show(clip, frozen)
+          }
+        }
+    if (model == null && id != null) Log.w(TAG, "Trainer model $id is not bundled")
+    _trainerView.value = trainer?.viewAngleDeg
+  }
 
   private fun turnTrainer() {
     val t = trainer ?: return
@@ -247,7 +285,14 @@ class WorkoutActivity : AppSystemActivity() {
                   setContent {
                     WorkoutPanel(
                         screen = controller.screen,
-                        onStart = controller::start,
+                        onChoose = controller::choose,
+                        onBack = controller::stop,
+                        onToggleExercise = controller::toggleExercise,
+                        onPreview = controller::preview,
+                        onStart = controller::startChosen,
+                        trainers = trainerModels,
+                        selectedTrainer = _selectedTrainer,
+                        onSelectTrainer = { selectTrainer(it) },
                         onTogglePause = controller::togglePause,
                         onSkip = controller::skip,
                         onStop = controller::stop,
@@ -310,6 +355,8 @@ class WorkoutActivity : AppSystemActivity() {
 
   private companion object {
     const val TAG = "WorkoutActivity"
+    const val PREF_TRAINER = "trainer"
+    const val NO_TRAINER = "none"
     const val PANEL_DISTANCE_M = 2.0f
     const val PANEL_SIDE_ANGLE_DEG = 30f
     const val PANEL_BELOW_EYES_M = 0.2f

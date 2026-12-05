@@ -17,7 +17,7 @@ import com.meta.spatial.toolkit.SceneObjectSystem
 import com.meta.spatial.toolkit.Transform
 import kotlin.math.atan2
 
-/** Clip names inside trainer.glb (see tools/build_trainer_glb.py). */
+/** Clip names inside each trainer model (see tools/build_trainer_glb.py). */
 object TrainerClips {
   const val IDLE = "idle"
   const val SQUAT = "squat"
@@ -58,6 +58,8 @@ object TrainerClips {
   fun forState(screen: Screen): Pair<String, Boolean> =
       when (screen) {
         Screen.Home -> IDLE to false
+        // While choosing exercises the trainer demonstrates the one last tapped.
+        is Screen.Setup -> (screen.previewIndex?.let { screen.workout.steps[it].exercise.animation } ?: IDLE) to false
         is Screen.Running -> {
           val s = screen.state
           val exercise = screen.workout.steps.getOrNull(s.stepIndex)?.exercise
@@ -72,9 +74,10 @@ object TrainerClips {
  * during get-ready and rest, freezes when paused. It can be grabbed and carried around (it stays
  * upright, on the floor and facing the user).
  *
- * The model is not in the public repo (Mixamo license); without it [create] returns null.
+ * The models are not in the public repo (Mixamo license): the app offers whichever are bundled in
+ * assets/trainers/ (see [TrainerModel.available]).
  */
-class Trainer private constructor(val entity: Entity) {
+class Trainer private constructor(val model: TrainerModel, val entity: Entity) {
   private var tracks: Map<String, Int> = emptyMap()
   private var clip = TrainerClips.IDLE
   private var startMs = System.currentTimeMillis()
@@ -131,7 +134,6 @@ class Trainer private constructor(val entity: Entity) {
 
   /** Extra turn on top of facing the user, so the user can see the move from the side or back. */
   var viewAngleDeg = 0f
-    private set
 
   /** Turns the trainer a further [TURN_STEP_DEG] degrees; a full circle comes back to the front. */
   fun turn() {
@@ -144,8 +146,13 @@ class Trainer private constructor(val entity: Entity) {
     return Quaternion(0f, yaw.toFloat() + viewAngleDeg, 0f)
   }
 
+  /** Removes the trainer from the room. */
+  fun destroy() = entity.destroy()
+
+  /** Where the trainer stands, to put a replacement in the same spot. */
+  fun pose(): Pose? = entity.tryGetComponent<Transform>()?.transform
+
   companion object {
-    const val ASSET = "trainer.glb"
     const val TURN_STEP_DEG = 45f
 
     /** Short name for a view angle, shown on the turn button. */
@@ -159,26 +166,37 @@ class Trainer private constructor(val entity: Entity) {
     private const val TAG = "Trainer"
     private const val FLOOR_Y = 0f
 
-    fun create(assetNames: Array<String>?, sceneObjects: SceneObjectSystem): Trainer? {
-      if (assetNames?.contains(ASSET) != true) {
-        Log.i(TAG, "$ASSET not bundled; running without the 3D trainer")
-        return null
-      }
+    fun create(model: TrainerModel, sceneObjects: SceneObjectSystem): Trainer {
       val entity =
           Entity.create(
               listOf(
-                  Mesh(Uri.parse("apk:///$ASSET")),
+                  Mesh(Uri.parse("apk:///${model.asset}")),
                   Transform(Pose(Vector3(-1f, FLOOR_Y, -2f))),
                   IsdkGrabbable(true, IsdkGrabState.NotGrabbed, IsdkGrabMovementType.AxialBillboard),
               )
           )
-      val trainer = Trainer(entity)
+      val trainer = Trainer(model, entity)
       sceneObjects.getSceneObject(entity)?.thenAccept { so ->
         trainer.tracks = so.mesh?.animationNameToTrack ?: emptyMap()
-        Log.i(TAG, "Trainer loaded, clips: ${trainer.tracks.keys}")
+        Log.i(TAG, "Trainer ${model.id} loaded, clips: ${trainer.tracks.keys}")
         trainer.apply()
       }
       return trainer
     }
+  }
+}
+
+/** A trainer model bundled as assets/trainers/<id>.glb. */
+data class TrainerModel(val id: String) {
+  val asset = "$DIR/$id.glb"
+  /** "remy" -> "Remy", "x-bot" -> "X Bot". */
+  val displayName = id.split('-').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
+
+  companion object {
+    const val DIR = "trainers"
+
+    /** The models in [fileNames] (the listing of assets/trainers/), by name. */
+    fun available(fileNames: Array<String>?): List<TrainerModel> =
+        fileNames.orEmpty().filter { it.endsWith(".glb") }.map { TrainerModel(it.removeSuffix(".glb")) }.sortedBy { it.id }
   }
 }

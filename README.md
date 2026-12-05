@@ -8,7 +8,8 @@ Part of the Health Tracker family (`health-tracker-api`, `-app`, `-wearos`). It 
 offline today; live heart rate from the API is planned.
 
 ## Features (v0.1)
-- Three built-in workouts: standing-only, easy start, full body (marks floor exercises).
+- Three built-in workouts: standing-only, easy start, full body (marks floor exercises). Before
+  starting, see the exercise list, tap one to watch the trainer demonstrate it, leave some out.
 - Work/rest timer with progress bar, 5 s get-ready countdown, 3-2-1 beeps.
 - Voice coach announces each exercise and rest, so you don't need to look at the panel during
   floor work (recorded clips, see below).
@@ -18,18 +19,20 @@ offline today; live heart rate from the API is planned.
 
 ## 3D trainer (optional, not in this repo)
 An animated trainer stands on your floor to the left, demonstrates the current exercise, idles
-during rest and freezes when paused. Grab it to move it.
+during rest and freezes when paused. Grab it to move it, or turn it from the panel. Several
+characters can be bundled; the start screen lets you pick one (or none), and the choice is saved.
 
-The model comes from Mixamo, whose license allows shipping it inside the app but not publishing the
-files, so it is **not committed here**. To include it:
-1. Download the Mixamo character + animations as FBX into `G:\Projects\health-tracker\mixamo\`
-   (Idle, Air Squat, Jumping Jacks, Push Up, Situps, Burpee).
-2. Build `G:\Projects\health-tracker\quest-assets\trainer.glb` with Blender:
+The models come from Mixamo, whose license allows shipping them inside the app but not publishing
+the files, so they are **not committed here**. To include them:
+1. For each character, download its FBX files into `G:\Projects\health-tracker\mixamo\<Character>\`
+   (`Idle.fbx` "With Skin", the other animations "Without Skin", same character selected).
+2. Build `G:\Projects\health-tracker\quest-assets\trainers\<character>.glb` for every folder with
+   Blender (materials are made matte, textures capped at 1024 px):
    ```powershell
    G:\Apps\Blender\blender.exe --background --factory-startup --python tools\build_trainer_glb.py
    ```
 3. Build the app as usual; Gradle adds `..\quest-assets\` to the APK's assets
-   (override with `-PtrainerAssetsDir=<folder>`). Without the file the app runs without a trainer.
+   (override with `-PtrainerAssetsDir=<folder>`). Without models the app runs without a trainer.
 
 ## Coach voice (optional, not in this repo)
 Quest's built-in text-to-speech is switched off by Meta, so the coach plays clips recorded ahead of

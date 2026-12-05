@@ -98,18 +98,20 @@ object CoachLines {
     return digest.take(8).joinToString("") { "%02x".format(it) } + ".wav"
   }
 
-  /** Every sentence the coach can say during [workouts]. */
+  /**
+   * Every sentence the coach can say during [workouts]. Exercises can be left out before starting,
+   * so any exercise of a workout can come first, last or next.
+   */
   fun allSentences(workouts: List<Workout>): Set<String> {
     val lines = mutableListOf<String>()
     lines += halfwayVariants + finishedVariants + pausedVariants + resumeVariants
     for (workout in workouts) {
-      val steps = workout.steps
-      lines += getReadyVariants(steps.first().exercise)
-      // Skip and previous can reach any exercise, so every step's lines are needed.
-      steps.forEachIndexed { i, step ->
-        lines += startWorkVariants(step.exercise, step.workSeconds, isLast = i == steps.lastIndex)
-        if (i < steps.lastIndex && step.restSeconds > 0) {
-          lines += startRestVariants(steps[i + 1].exercise, step.restSeconds)
+      for (step in workout.steps) {
+        lines += getReadyVariants(step.exercise)
+        lines += startWorkVariants(step.exercise, step.workSeconds, isLast = false)
+        lines += startWorkVariants(step.exercise, step.workSeconds, isLast = true)
+        for (rest in workout.steps.map { it.restSeconds }.filter { it > 0 }.distinct()) {
+          lines += startRestVariants(step.exercise, rest)
         }
       }
     }
