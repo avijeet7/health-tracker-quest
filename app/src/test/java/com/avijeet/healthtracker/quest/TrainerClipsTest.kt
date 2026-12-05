@@ -39,4 +39,14 @@ class TrainerClipsTest {
   fun freezesWhenPaused() {
     assertEquals(TrainerClips.SQUAT to true, TrainerClips.forState(running(Phase.Work, 0, paused = true)))
   }
+
+  @Test
+  fun missingClipsFallBackInOrderThenIdle() {
+    val jack = setOf(TrainerClips.IDLE, TrainerClips.HIGH_KNEES, TrainerClips.PLANK)
+    assertEquals(TrainerClips.HIGH_KNEES, TrainerClips.resolve(TrainerClips.BUTT_KICKS, jack))
+    assertEquals(TrainerClips.PLANK, TrainerClips.resolve(TrainerClips.PUSH_UP, jack))
+    assertEquals(TrainerClips.IDLE, TrainerClips.resolve(TrainerClips.LUNGE, jack))
+    val withJog = jack + TrainerClips.JOG_IN_PLACE
+    assertEquals(TrainerClips.JOG_IN_PLACE, TrainerClips.resolve(TrainerClips.MARCH, withJog))
+  }
 }

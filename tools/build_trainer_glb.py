@@ -31,6 +31,11 @@ RENAMED = {
     "Quick Steps.fbx": "skaters",
     "Jogging.fbx": "jog-in-place",
     "Arm Stretching.fbx": "arm-circles",
+    "Boxing.fbx": "shadow-boxing",
+    # Files that map to the same clip are played one after the other, in file name order:
+    # left knee then right knee makes one alternating high-knees loop.
+    "Kneeing Soccerball left leg.fbx": "high-knees",
+    "Kneeing Soccerball right leg.fbx": "high-knees",
 }
 MAX_TEXTURE_PX = 1024
 # Mixamo's FBX units come out ~2x too big; scale the character to a normal standing height (m).
@@ -85,17 +90,19 @@ def build(src_dir, out_path):
         print(f"skipping {src_dir}: no Idle.fbx")
         return
     fbx_files.remove("Idle.fbx")
-    CLIPS = {"idle": "Idle.fbx", **{clip_name(f): f for f in fbx_files}}
+    clips = {"idle": ["Idle.fbx"]}
+    for f in fbx_files:
+        clips.setdefault(clip_name(f), []).append(f)
 
     main_arm = None
-    actions = {}
-    for i, (clip, fname) in enumerate(CLIPS.items()):
+    actions = {}  # clip -> its actions, played in sequence
+    for i, (clip, fname) in enumerate((c, f) for c, files in clips.items() for f in files):
         path = os.path.join(src_dir, fname)
         arm, objs = import_fbx(path)
         action = arm.animation_data.action
         action.name = clip
         action.use_fake_user = True
-        actions[clip] = action
+        actions.setdefault(clip, []).append(action)
         if i == 0:
             main_arm = arm
         else:
@@ -106,7 +113,7 @@ def build(src_dir, out_path):
 
     # Measure the standing height in the idle pose (posed vertices, world space) and scale to fit.
     scene = bpy.context.scene
-    scene.frame_set(int(actions["idle"].frame_range[0]))
+    scene.frame_set(int(actions["idle"][0].frame_range[0]))
     dg = bpy.context.evaluated_depsgraph_get()
     zs = []
     for o in bpy.data.objects:
@@ -124,12 +131,15 @@ def build(src_dir, out_path):
     ad = main_arm.animation_data
     slot = ad.action_slot if hasattr(ad, "action_slot") else None
     ad.action = None
-    for clip, action in actions.items():
+    for clip, clip_actions in actions.items():
         track = ad.nla_tracks.new()
         track.name = clip
-        strip = track.strips.new(clip, int(action.frame_range[0]), action)
-        if slot is not None and hasattr(strip, "action_slot") and action.slots:
-            strip.action_slot = action.slots[0]
+        start = int(clip_actions[0].frame_range[0])
+        for n, action in enumerate(clip_actions):
+            strip = track.strips.new(f"{clip}-{n}", start, action)
+            if slot is not None and hasattr(strip, "action_slot") and action.slots:
+                strip.action_slot = action.slots[0]
+            start = int(strip.frame_end)
         track.mute = True
 
     # Matte materials first, so the gloss textures they no longer use are purged below.

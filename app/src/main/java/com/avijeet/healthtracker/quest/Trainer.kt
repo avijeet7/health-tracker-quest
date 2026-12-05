@@ -45,14 +45,19 @@ object TrainerClips {
   /** Running in place (Mixamo "Jogging" with In Place): stands in for high knees, butt kicks, march. */
   const val JOG_IN_PLACE = "jog-in-place"
 
-  /** A similar clip to show when the exact one isn't in the model. */
+  /** Similar clips to show, in order of preference, when the exact one isn't in the model. */
   val FALLBACK =
       mapOf(
-          CRUNCH to SITUPS,
-          HIGH_KNEES to JOG_IN_PLACE,
-          BUTT_KICKS to JOG_IN_PLACE,
-          MARCH to JOG_IN_PLACE,
+          CRUNCH to listOf(SITUPS),
+          HIGH_KNEES to listOf(JOG_IN_PLACE),
+          BUTT_KICKS to listOf(JOG_IN_PLACE, HIGH_KNEES),
+          MARCH to listOf(JOG_IN_PLACE, HIGH_KNEES),
+          PUSH_UP to listOf(PLANK),
       )
+
+  /** The clip to play for [requested] in a model with clips [available]: it, a fallback, or idle. */
+  fun resolve(requested: String, available: Set<String>): String =
+      (listOf(requested) + FALLBACK[requested].orEmpty()).firstOrNull { it in available } ?: IDLE
 
   /** Which clip the trainer plays for a session state, and whether it is frozen. */
   fun forState(screen: Screen): Pair<String, Boolean> =
@@ -87,11 +92,8 @@ class Trainer private constructor(val model: TrainerModel, val entity: Entity) {
   /** Shows [requestedClip] (or idle when the model doesn't have it), frozen if [freeze]. */
   fun show(requestedClip: String, freeze: Boolean) {
     val name =
-        when {
-          tracks.isEmpty() || requestedClip in tracks -> requestedClip
-          TrainerClips.FALLBACK[requestedClip] in tracks -> TrainerClips.FALLBACK.getValue(requestedClip)
-          else -> TrainerClips.IDLE
-        }
+        // Until the model has loaded, remember the request as is.
+        if (tracks.isEmpty()) requestedClip else TrainerClips.resolve(requestedClip, tracks.keys)
     val now = System.currentTimeMillis()
     var changed = false
     if (name != clip) {
