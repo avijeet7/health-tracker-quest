@@ -42,8 +42,17 @@ object TrainerClips {
   const val GLUTE_BRIDGE = "glute-bridge"
   const val MOUNTAIN_CLIMBER = "mountain-climber"
 
+  /** Running in place (Mixamo "Jogging" with In Place): stands in for high knees, butt kicks, march. */
+  const val JOG_IN_PLACE = "jog-in-place"
+
   /** A similar clip to show when the exact one isn't in the model. */
-  val FALLBACK = mapOf(CRUNCH to SITUPS, HIGH_KNEES to MARCH, BUTT_KICKS to MARCH)
+  val FALLBACK =
+      mapOf(
+          CRUNCH to SITUPS,
+          HIGH_KNEES to JOG_IN_PLACE,
+          BUTT_KICKS to JOG_IN_PLACE,
+          MARCH to JOG_IN_PLACE,
+      )
 
   /** Which clip the trainer plays for a session state, and whether it is frozen. */
   fun forState(screen: Screen): Pair<String, Boolean> =

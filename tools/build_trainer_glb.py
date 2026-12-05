@@ -24,6 +24,12 @@ import bpy
 RENAMED = {
     "Air Squat.fbx": "squat",
     "Push Up.fbx": "push-up",
+    # Mixamo's names for the closest matches to the app's exercises:
+    "Bicycle Crunch.fbx": "crunch",
+    "Punch Combo.fbx": "shadow-boxing",
+    "Quick Steps.fbx": "skaters",
+    "Jogging.fbx": "jog-in-place",
+    "Arm Stretching.fbx": "arm-circles",
 }
 MAX_TEXTURE_PX = 1024
 # Mixamo's FBX units come out ~2x too big; scale the character to a normal standing height (m).
