@@ -20,6 +20,14 @@ android {
 
   packaging { resources.excludes.add("META-INF/LICENSE") }
 
+  // The 3D trainer model (trainer.glb, from Mixamo) is licensed for use inside the app only, so it
+  // lives outside this public repo and is added to the APK's assets at build time. Build it with
+  // tools/build_trainer_glb.py. Override the folder with -PtrainerAssetsDir=<path>. If the folder
+  // or file is missing, the app builds and runs without the trainer.
+  val trainerAssetsDir =
+      (findProperty("trainerAssetsDir") as String?) ?: rootProject.file("../quest-assets").path
+  sourceSets.getByName("main").assets.srcDir(trainerAssetsDir)
+
   buildTypes {
     release {
       isMinifyEnabled = false

@@ -22,6 +22,7 @@ import com.meta.spatial.toolkit.DpPerMeterDisplayOptions
 import com.meta.spatial.toolkit.PanelRegistration
 import com.meta.spatial.toolkit.PanelStyleOptions
 import com.meta.spatial.toolkit.QuadShapeOptions
+import com.meta.spatial.toolkit.SceneObjectSystem
 import com.meta.spatial.toolkit.Transform
 import com.meta.spatial.toolkit.UIPanelSettings
 import com.meta.spatial.toolkit.createPanelEntity
@@ -36,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * Mixed-reality workout timer: passthrough on, one floating panel in the user's room, voice and
@@ -48,6 +50,7 @@ class WorkoutActivity : AppSystemActivity() {
   private lateinit var controller: WorkoutController
 
   private var panel: Entity? = null
+  private var trainer: Trainer? = null
   /** True when the panel should be moved next to the user on the next frame with tracking. */
   private var placePanelPending = true
 
@@ -77,6 +80,15 @@ class WorkoutActivity : AppSystemActivity() {
             IsdkGrabbable(),
             IsdkPanelGrabHandle(),
         )
+    trainer = Trainer.create(assets.list(""), systemManager.findSystem<SceneObjectSystem>())
+    trainer?.let { t ->
+      activityScope.launch {
+        controller.screen.collect { screen ->
+          val (clip, frozen) = TrainerClips.forState(screen)
+          t.show(clip, frozen)
+        }
+      }
+    }
   }
 
   override fun onSceneTick() {
@@ -86,8 +98,12 @@ class WorkoutActivity : AppSystemActivity() {
     if (head.t.y < 0.3f) return
     if (placePanelPending) {
       panel?.let { placeBeside(it, head) }
+      trainer?.let { t ->
+        groundPoint(head, TRAINER_DISTANCE_M, TRAINER_SIDE_ANGLE_DEG)?.let { (x, z) -> t.placeAt(x, z, head) }
+      }
       placePanelPending = false
     }
+    trainer?.keepGrounded(head)
     if (dragStartPending) {
       dragStartPending = false
       beginDrag()
@@ -207,19 +223,23 @@ class WorkoutActivity : AppSystemActivity() {
    * looks and a little below eye level, turned to face them. Leaves the space ahead free.
    */
   private fun placeBeside(entity: Entity, head: Pose) {
-    val forward = flat(head.q * Vector3.Forward) ?: return
-    val right = flat(head.q * Vector3.Right) ?: return
-    val angle = Math.toRadians(PANEL_SIDE_ANGLE_DEG.toDouble())
-    val f = (cos(angle) * PANEL_DISTANCE_M).toFloat()
-    val r = (sin(angle) * PANEL_DISTANCE_M).toFloat()
-    val pos =
-        Vector3(
-            head.t.x + forward.x * f + right.x * r,
-            head.t.y - PANEL_BELOW_EYES_M,
-            head.t.z + forward.z * f + right.z * r,
-        )
+    val (x, z) = groundPoint(head, PANEL_DISTANCE_M, PANEL_SIDE_ANGLE_DEG) ?: return
+    val pos = Vector3(x, head.t.y - PANEL_BELOW_EYES_M, z)
     entity.setComponent(Transform(Pose(pos, facing(head, pos))))
     Log.i(TAG, "Panel placed at $pos")
+  }
+
+  /**
+   * The (x, z) point [distance] meters from the user, [angleDeg] to the right of where they look
+   * (negative = left).
+   */
+  private fun groundPoint(head: Pose, distance: Float, angleDeg: Float): Pair<Float, Float>? {
+    val forward = flat(head.q * Vector3.Forward) ?: return null
+    val right = flat(head.q * Vector3.Right) ?: return null
+    val angle = Math.toRadians(angleDeg.toDouble())
+    val f = (cos(angle) * distance).toFloat()
+    val r = (sin(angle) * distance).toFloat()
+    return (head.t.x + forward.x * f + right.x * r) to (head.t.z + forward.z * f + right.z * r)
   }
 
   /** Upright rotation that turns a panel at [pos] to face the user. */
@@ -240,5 +260,8 @@ class WorkoutActivity : AppSystemActivity() {
     const val PANEL_DISTANCE_M = 2.0f
     const val PANEL_SIDE_ANGLE_DEG = 30f
     const val PANEL_BELOW_EYES_M = 0.2f
+    // The trainer stands on the floor to the left, opposite the panel.
+    const val TRAINER_DISTANCE_M = 2.3f
+    const val TRAINER_SIDE_ANGLE_DEG = -25f
   }
 }

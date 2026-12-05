@@ -15,6 +15,21 @@ offline today; live heart rate from the API is planned.
 - Panel appears ~1.3 m in front of you; grab it to move it, or use **Move panel here**.
 - Pauses automatically when the headset is taken off.
 
+## 3D trainer (optional, not in this repo)
+An animated trainer stands on your floor to the left, demonstrates the current exercise, idles
+during rest and freezes when paused. Grab it to move it.
+
+The model comes from Mixamo, whose license allows shipping it inside the app but not publishing the
+files, so it is **not committed here**. To include it:
+1. Download the Mixamo character + animations as FBX into `G:\Projects\health-tracker\mixamo\`
+   (Idle, Air Squat, Jumping Jacks, Push Up, Situps, Burpee).
+2. Build `G:\Projects\health-tracker\quest-assets\trainer.glb` with Blender:
+   ```powershell
+   G:\Apps\Blender\blender.exe --background --factory-startup --python tools\build_trainer_glb.py
+   ```
+3. Build the app as usual; Gradle adds `..\quest-assets\` to the APK's assets
+   (override with `-PtrainerAssetsDir=<folder>`). Without the file the app runs without a trainer.
+
 ## Build and run
 Requires the Quest in developer mode, connected by USB with debugging allowed.
 
