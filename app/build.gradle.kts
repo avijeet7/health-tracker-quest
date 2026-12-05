@@ -27,6 +27,9 @@ android {
   val trainerAssetsDir =
       (findProperty("trainerAssetsDir") as String?) ?: rootProject.file("../quest-assets").path
   sourceSets.getByName("main").assets.srcDir(trainerAssetsDir)
+  // The coach's recorded voice (voice/*.wav, made by tools/generate_voice.py) lives there too.
+  // Stored uncompressed so it can be played straight from the APK.
+  androidResources { noCompress += "wav" }
 
   buildTypes {
     release {
@@ -64,4 +67,9 @@ dependencies {
   implementation(libs.androidx.compose.material3)
 
   testImplementation(libs.junit)
+}
+
+// Lets CoachLinesTest.exportSentences write the coach's sentences for tools/generate_voice.py.
+tasks.withType<Test>().configureEach {
+  (findProperty("coachLinesOut") as String?)?.let { systemProperty("coachLinesOut", it) }
 }
