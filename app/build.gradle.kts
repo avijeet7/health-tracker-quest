@@ -1,0 +1,58 @@
+plugins {
+  alias(libs.plugins.android.application)
+  alias(libs.plugins.kotlin.android)
+  alias(libs.plugins.kotlin.compose)
+}
+
+android {
+  namespace = "com.avijeet.healthtracker.quest"
+  compileSdk = 36
+
+  defaultConfig {
+    applicationId = "com.avijeet.healthtracker.quest"
+    // Horizon OS is Android 14 (API 34).
+    minSdk = 34
+    //noinspection OldTargetApi,ExpiredTargetSdkVersion
+    targetSdk = 34
+    versionCode = 1
+    versionName = "0.1.0"
+  }
+
+  packaging { resources.excludes.add("META-INF/LICENSE") }
+
+  buildTypes {
+    release {
+      isMinifyEnabled = false
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+    }
+  }
+  buildFeatures {
+    buildConfig = true
+    compose = true
+  }
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+  }
+  kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+}
+
+dependencies {
+  // Meta Spatial SDK, licensed under the Meta Platforms Technologies SDK License Agreement:
+  // https://developers.meta.com/vr/licenses/oculussdk/
+  implementation(libs.meta.spatial.sdk.base)
+  implementation(libs.meta.spatial.sdk.toolkit)
+  implementation(libs.meta.spatial.sdk.vr)
+  implementation(libs.meta.spatial.sdk.compose)
+  debugImplementation(libs.meta.spatial.sdk.castinputforward)
+
+  implementation(libs.androidx.core.ktx)
+  implementation(libs.androidx.activity.compose)
+  implementation(libs.androidx.lifecycle.runtime.ktx)
+  implementation(platform(libs.androidx.compose.bom))
+  implementation(libs.androidx.compose.ui)
+  implementation(libs.androidx.compose.ui.graphics)
+  implementation(libs.androidx.compose.material3)
+
+  testImplementation(libs.junit)
+}
