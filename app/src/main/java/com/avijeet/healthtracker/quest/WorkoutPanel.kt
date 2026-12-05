@@ -12,6 +12,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,9 +62,12 @@ fun WorkoutPanel(
     onTogglePause: () -> Unit,
     onSkip: () -> Unit,
     onStop: () -> Unit,
-    onRecenter: () -> Unit,
+    panelMoving: StateFlow<Boolean>,
+    onMovePressed: () -> Unit,
 ) {
   val current by screen.collectAsState()
+  val moving by panelMoving.collectAsState()
+  val move: @Composable () -> Unit = { MoveButton(moving, onMovePressed) }
   MaterialTheme(colorScheme = darkColorScheme(primary = Accent)) {
     Box(
         Modifier.fillMaxSize()
@@ -68,22 +76,22 @@ fun WorkoutPanel(
             .padding(16.dp)
     ) {
       when (val s = current) {
-        Screen.Home -> HomeScreen(onStart, onRecenter)
-        is Screen.Running -> RunningScreen(s, onTogglePause, onSkip, onStop)
+        Screen.Home -> HomeScreen(onStart, move)
+        is Screen.Running -> RunningScreen(s, onTogglePause, onSkip, onStop, move)
       }
     }
   }
 }
 
 @Composable
-private fun HomeScreen(onStart: (Workout) -> Unit, onRecenter: () -> Unit) {
+private fun HomeScreen(onStart: (Workout) -> Unit, move: @Composable () -> Unit) {
   Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
       Column(Modifier.weight(1f)) {
         Text("Choose a workout", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
         Text("Clear some floor space around you first.", fontSize = 12.sp, color = TextDim)
       }
-      SmallButton("Move panel here", onRecenter)
+      move()
     }
     Spacer(Modifier.height(10.dp))
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -122,6 +130,7 @@ private fun RunningScreen(
     onTogglePause: () -> Unit,
     onSkip: () -> Unit,
     onStop: () -> Unit,
+    move: @Composable () -> Unit,
 ) {
   val (workout, state) = running
   val steps = workout.steps
@@ -164,6 +173,8 @@ private fun RunningScreen(
       Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = color)
       Spacer(Modifier.weight(1f))
       Text("${state.stepIndex + 1} / ${steps.size}", fontSize = 13.sp, color = TextDim)
+      Spacer(Modifier.width(10.dp))
+      move()
     }
     Text(
         step.exercise.name,
@@ -245,16 +256,28 @@ private fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifie
   }
 }
 
+/**
+ * Hold to drag the panel: reacts as soon as it's pressed (the activity then follows the pointer
+ * that pressed it until the trigger or pinch is released), not on click.
+ */
 @Composable
-private fun SmallButton(text: String, onClick: () -> Unit) {
+private fun MoveButton(moving: Boolean, onPressed: () -> Unit) {
+  val source = remember { MutableInteractionSource() }
+  val pressed by source.collectIsPressedAsState()
+  LaunchedEffect(pressed) { if (pressed) onPressed() }
   Button(
-      onClick = onClick,
-      modifier = Modifier.height(34.dp),
+      onClick = {},
+      interactionSource = source,
+      modifier = Modifier.height(30.dp),
       shape = RoundedCornerShape(10.dp),
       contentPadding = PaddingValues(horizontal = 12.dp),
-      colors = ButtonDefaults.buttonColors(containerColor = CardBg, contentColor = Color.White),
+      colors =
+          ButtonDefaults.buttonColors(
+              containerColor = if (moving) Accent else CardBg,
+              contentColor = if (moving) Color.Black else Color.White,
+          ),
   ) {
-    Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    Text(if (moving) "Release to place" else "✥  Move panel", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
   }
 }
 

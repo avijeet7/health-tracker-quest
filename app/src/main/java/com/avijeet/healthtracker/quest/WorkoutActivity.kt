@@ -9,12 +9,15 @@ import com.meta.spatial.compose.ComposeViewPanelRegistration
 import com.meta.spatial.core.Entity
 import com.meta.spatial.core.Pose
 import com.meta.spatial.core.Quaternion
+import com.meta.spatial.core.Query
 import com.meta.spatial.core.SpatialFeature
 import com.meta.spatial.core.SpatialSDKExperimentalAPI
 import com.meta.spatial.core.Vector3
 import com.meta.spatial.isdk.IsdkGrabbable
 import com.meta.spatial.isdk.IsdkPanelGrabHandle
+import com.meta.spatial.runtime.ButtonBits
 import com.meta.spatial.toolkit.AppSystemActivity
+import com.meta.spatial.toolkit.Controller
 import com.meta.spatial.toolkit.DpPerMeterDisplayOptions
 import com.meta.spatial.toolkit.PanelRegistration
 import com.meta.spatial.toolkit.PanelStyleOptions
@@ -32,11 +35,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Mixed-reality workout timer: passthrough on, one floating panel in the user's room, voice and
- * beep cues. The panel sits off to the side at a comfortable distance; drag it by the handle bar
- * under it, or bring it back with "Move panel here".
+ * beep cues. The panel sits off to the side at a comfortable distance; hold "Move panel" (or the
+ * handle bar under it) and point to drag it, release to leave it there.
  */
 class WorkoutActivity : AppSystemActivity() {
   private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -77,13 +81,83 @@ class WorkoutActivity : AppSystemActivity() {
 
   override fun onSceneTick() {
     super.onSceneTick()
+    val head = scene.getViewerPose()
+    // The viewer pose sits at the floor origin until head tracking starts.
+    if (head.t.y < 0.3f) return
     if (placePanelPending) {
-      val head = scene.getViewerPose()
-      // The viewer pose sits at the floor origin until head tracking starts.
-      if (head.t.y < 0.3f) return
       panel?.let { placeBeside(it, head) }
       placePanelPending = false
     }
+    if (dragStartPending) {
+      dragStartPending = false
+      beginDrag()
+    }
+    drag?.let { updateDrag(it, head) }
+  }
+
+  // ---- "Move panel": hold the button, the panel follows your pointer, release to drop it. ----
+
+  private class Drag(val pointer: Entity, val distance: Float, val offset: Vector3)
+
+  private var drag: Drag? = null
+  private var dragStartPending = false
+  private val _panelMoving = MutableStateFlow(false)
+
+  /** Called when the "Move panel" button is pressed (not released). */
+  private fun requestDrag() {
+    dragStartPending = true
+  }
+
+  private fun beginDrag() {
+    val panelEntity = panel ?: return
+    val panelPos = panelEntity.getComponent<Transform>().transform.t
+    // The hand or controller doing the pressing: trigger/pinch held, pointing closest to the panel.
+    val pointer =
+        Query.where { has(Controller.id) }
+            .eval()
+            .filter { it.isLocal() && isHolding(it.getComponent<Controller>()) }
+            .maxByOrNull { aimAt(it.getComponent<Transform>().transform, panelPos) }
+    if (pointer == null) {
+      Log.w(TAG, "Move panel pressed but no hand/controller is holding a button")
+      return
+    }
+    val p = pointer.getComponent<Transform>().transform
+    val fwd = (p.q * Vector3.Forward)
+    val toPanel = panelPos - p.t
+    val distance = (toPanel.x * fwd.x + toPanel.y * fwd.y + toPanel.z * fwd.z).coerceAtLeast(0.3f)
+    // Keep the spot you grabbed under your pointer, rather than snapping the panel's center to it.
+    val hit = p.t + fwd * distance
+    drag = Drag(pointer, distance, panelPos - hit)
+    _panelMoving.value = true
+  }
+
+  private fun updateDrag(d: Drag, head: Pose) {
+    val c = d.pointer.tryGetComponent<Controller>()
+    val panelEntity = panel
+    if (c == null || !c.isActive || !isHolding(c) || panelEntity == null) {
+      drag = null
+      _panelMoving.value = false
+      return
+    }
+    val p = d.pointer.getComponent<Transform>().transform
+    val target = p.t + (p.q * Vector3.Forward) * d.distance + d.offset
+    val pos = Vector3(target.x, target.y.coerceIn(0.4f, 2.6f), target.z)
+    panelEntity.setComponent(Transform(Pose(pos, facing(head, pos))))
+  }
+
+  private fun isHolding(c: Controller): Boolean =
+      (c.buttonState and
+          (ButtonBits.ButtonTriggerL or
+              ButtonBits.ButtonTriggerR or
+              ButtonBits.ButtonSqueezeL or
+              ButtonBits.ButtonSqueezeR)) != 0
+
+  /** How directly [pointer] aims at [target]: 1 = straight at it. */
+  private fun aimAt(pointer: Pose, target: Vector3): Float {
+    val fwd = pointer.q * Vector3.Forward
+    val to = target - pointer.t
+    val len = sqrt(to.x * to.x + to.y * to.y + to.z * to.z).coerceAtLeast(0.001f)
+    return (fwd.x * to.x + fwd.y * to.y + fwd.z * to.z) / len
   }
 
   override fun onPause() {
@@ -112,7 +186,8 @@ class WorkoutActivity : AppSystemActivity() {
                         onTogglePause = controller::togglePause,
                         onSkip = controller::skip,
                         onStop = controller::stop,
-                        onRecenter = { placePanelPending = true },
+                        panelMoving = _panelMoving,
+                        onMovePressed = ::requestDrag,
                     )
                   }
                 }
@@ -143,10 +218,15 @@ class WorkoutActivity : AppSystemActivity() {
             head.t.y - PANEL_BELOW_EYES_M,
             head.t.z + forward.z * f + right.z * r,
         )
-    // Yaw that points the panel's face along the user -> panel direction, so it faces the user.
+    entity.setComponent(Transform(Pose(pos, facing(head, pos))))
+    Log.i(TAG, "Panel placed at $pos")
+  }
+
+  /** Upright rotation that turns a panel at [pos] to face the user. */
+  private fun facing(head: Pose, pos: Vector3): Quaternion {
+    // Yaw along the user -> panel direction points the panel's face back at the user.
     val yaw = Math.toDegrees(atan2((pos.x - head.t.x).toDouble(), (pos.z - head.t.z).toDouble()))
-    entity.setComponent(Transform(Pose(pos, Quaternion(0f, yaw.toFloat(), 0f))))
-    Log.i(TAG, "Panel placed at $pos, yaw $yaw")
+    return Quaternion(0f, yaw.toFloat(), 0f)
   }
 
   /** The horizontal part of [v], normalized; null if [v] points straight up or down. */
