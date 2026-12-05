@@ -32,10 +32,13 @@ RENAMED = {
     "Jogging.fbx": "jog-in-place",
     "Arm Stretching.fbx": "arm-circles",
     "Boxing.fbx": "shadow-boxing",
-    # Files that map to the same clip are played one after the other, in file name order:
-    # left knee then right knee makes one alternating high-knees loop.
-    "Kneeing Soccerball left leg.fbx": "high-knees",
-    "Kneeing Soccerball right leg.fbx": "high-knees",
+}
+# Files whose name starts with one of these become that clip (None: not used by the app, skipped).
+# Files that map to the same clip play one after the other, in file name order: Mixamo's left
+# then right "Kneeing Soccerball" make one alternating high-knees loop.
+PREFIXES = {
+    "Kneeing Soccerball": "high-knees",
+    "Start Plank": None,
 }
 MAX_TEXTURE_PX = 1024
 # Mixamo's FBX units come out ~2x too big; scale the character to a normal standing height (m).
@@ -60,7 +63,12 @@ def import_fbx(path):
 
 
 def clip_name(fname):
-    return RENAMED.get(fname) or "-".join(os.path.splitext(fname)[0].lower().split())
+    if fname in RENAMED:
+        return RENAMED[fname]
+    for prefix, clip in PREFIXES.items():
+        if fname.startswith(prefix):
+            return clip
+    return "-".join(os.path.splitext(fname)[0].lower().split())
 
 
 def make_matte():
@@ -92,7 +100,11 @@ def build(src_dir, out_path):
     fbx_files.remove("Idle.fbx")
     clips = {"idle": ["Idle.fbx"]}
     for f in fbx_files:
-        clips.setdefault(clip_name(f), []).append(f)
+        clip = clip_name(f)
+        if clip is None:
+            print(f"skipping {f}: not used by the app")
+            continue
+        clips.setdefault(clip, []).append(f)
 
     main_arm = None
     actions = {}  # clip -> its actions, played in sequence

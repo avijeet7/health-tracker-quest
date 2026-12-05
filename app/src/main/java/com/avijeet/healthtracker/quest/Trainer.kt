@@ -191,7 +191,7 @@ class Trainer private constructor(val model: TrainerModel, val entity: Entity) {
 /** A trainer model bundled as assets/trainers/<id>.glb. */
 data class TrainerModel(val id: String) {
   val asset = "$DIR/$id.glb"
-  /** "remy" -> "Remy", "x-bot" -> "X Bot". */
+  /** "jennifer" -> "Jennifer", "x-bot" -> "X Bot". */
   val displayName = id.split('-').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
 
   companion object {
