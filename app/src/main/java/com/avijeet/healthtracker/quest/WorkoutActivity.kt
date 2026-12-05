@@ -1,6 +1,7 @@
 package com.avijeet.healthtracker.quest
 
 import android.os.Bundle
+import android.util.Log
 import androidx.compose.ui.platform.ComposeView
 import com.meta.spatial.castinputforward.CastInputForwardFeature
 import com.meta.spatial.compose.ComposeFeature
@@ -8,15 +9,13 @@ import com.meta.spatial.compose.ComposeViewPanelRegistration
 import com.meta.spatial.core.Entity
 import com.meta.spatial.core.Pose
 import com.meta.spatial.core.Quaternion
-import com.meta.spatial.core.Query
 import com.meta.spatial.core.SpatialFeature
 import com.meta.spatial.core.SpatialSDKExperimentalAPI
 import com.meta.spatial.core.Vector3
+import com.meta.spatial.isdk.IsdkGrabbable
+import com.meta.spatial.isdk.IsdkPanelGrabHandle
 import com.meta.spatial.toolkit.AppSystemActivity
-import com.meta.spatial.toolkit.AvatarAttachment
 import com.meta.spatial.toolkit.DpPerMeterDisplayOptions
-import com.meta.spatial.toolkit.Grabbable
-import com.meta.spatial.toolkit.GrabbableType
 import com.meta.spatial.toolkit.PanelRegistration
 import com.meta.spatial.toolkit.PanelStyleOptions
 import com.meta.spatial.toolkit.QuadShapeOptions
@@ -25,6 +24,9 @@ import com.meta.spatial.toolkit.UIPanelSettings
 import com.meta.spatial.toolkit.createPanelEntity
 import com.meta.spatial.vr.LocomotionSystem
 import com.meta.spatial.vr.VRFeature
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +35,8 @@ import kotlinx.coroutines.cancel
 
 /**
  * Mixed-reality workout timer: passthrough on, one floating panel in the user's room, voice and
- * beep cues. The panel can be grabbed and moved, or re-placed in front of the user.
+ * beep cues. The panel sits off to the side at a comfortable distance; drag it by the handle bar
+ * under it, or bring it back with "Move panel here".
  */
 class WorkoutActivity : AppSystemActivity() {
   private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -41,7 +44,7 @@ class WorkoutActivity : AppSystemActivity() {
   private lateinit var controller: WorkoutController
 
   private var panel: Entity? = null
-  /** True when the panel should be moved in front of the user on the next frame with tracking. */
+  /** True when the panel should be moved next to the user on the next frame with tracking. */
   private var placePanelPending = true
 
   override fun registerFeatures(): List<SpatialFeature> {
@@ -65,18 +68,20 @@ class WorkoutActivity : AppSystemActivity() {
     panel =
         Entity.createPanelEntity(
             R.id.workout_panel,
-            Transform(Pose(Vector3(0f, 1.3f, -1.4f))),
-            Grabbable(true, GrabbableType.FACE),
+            Transform(Pose(Vector3(0.9f, 1.4f, -1.8f))),
+            // A grab bar under the panel (like Horizon OS windows): pinch or grip it and drag.
+            IsdkGrabbable(),
+            IsdkPanelGrabHandle(),
         )
   }
 
   override fun onSceneTick() {
     super.onSceneTick()
     if (placePanelPending) {
-      val head = headPose() ?: return
-      // Head pose is all zeros until tracking starts.
+      val head = scene.getViewerPose()
+      // The viewer pose sits at the floor origin until head tracking starts.
       if (head.t.y < 0.3f) return
-      panel?.let { placeInFront(it, head) }
+      panel?.let { placeBeside(it, head) }
       placePanelPending = false
     }
   }
@@ -122,25 +127,38 @@ class WorkoutActivity : AppSystemActivity() {
           )
       )
 
-  private fun headPose(): Pose? =
-      Query.where { has(AvatarAttachment.id) }
-          .eval()
-          .firstOrNull { it.isLocal() && it.getComponent<AvatarAttachment>().type == "head" }
-          ?.getComponent<Transform>()
-          ?.transform
+  /**
+   * Puts the panel [PANEL_DISTANCE_M] away, [PANEL_SIDE_ANGLE_DEG] to the right of where the user
+   * looks and a little below eye level, turned to face them. Leaves the space ahead free.
+   */
+  private fun placeBeside(entity: Entity, head: Pose) {
+    val forward = flat(head.q * Vector3.Forward) ?: return
+    val right = flat(head.q * Vector3.Right) ?: return
+    val angle = Math.toRadians(PANEL_SIDE_ANGLE_DEG.toDouble())
+    val f = (cos(angle) * PANEL_DISTANCE_M).toFloat()
+    val r = (sin(angle) * PANEL_DISTANCE_M).toFloat()
+    val pos =
+        Vector3(
+            head.t.x + forward.x * f + right.x * r,
+            head.t.y - PANEL_BELOW_EYES_M,
+            head.t.z + forward.z * f + right.z * r,
+        )
+    // Yaw that points the panel's face along the user -> panel direction, so it faces the user.
+    val yaw = Math.toDegrees(atan2((pos.x - head.t.x).toDouble(), (pos.z - head.t.z).toDouble()))
+    entity.setComponent(Transform(Pose(pos, Quaternion(0f, yaw.toFloat(), 0f))))
+    Log.i(TAG, "Panel placed at $pos, yaw $yaw")
+  }
 
-  /** Puts the panel about 1.3 m ahead of the user, slightly below eye level, facing them. */
-  private fun placeInFront(entity: Entity, head: Pose) {
-    val forward = head.q * Vector3.Forward
-    // Keep it level: ignore whether the user is looking up or down.
-    val len = sqrt(forward.x * forward.x + forward.z * forward.z).takeIf { it > 0.01f } ?: return
-    val flat = Vector3(forward.x / len, 0f, forward.z / len)
-    val pos = Vector3(head.t.x + flat.x * PANEL_DISTANCE_M, head.t.y - 0.15f, head.t.z + flat.z * PANEL_DISTANCE_M)
-    val facing = Vector3(pos.x - head.t.x, 0f, pos.z - head.t.z)
-    entity.setComponent(Transform(Pose(pos, Quaternion.lookRotation(facing))))
+  /** The horizontal part of [v], normalized; null if [v] points straight up or down. */
+  private fun flat(v: Vector3): Vector3? {
+    val len = sqrt(v.x * v.x + v.z * v.z)
+    return if (len < 0.01f) null else Vector3(v.x / len, 0f, v.z / len)
   }
 
   private companion object {
-    const val PANEL_DISTANCE_M = 1.3f
+    const val TAG = "WorkoutActivity"
+    const val PANEL_DISTANCE_M = 2.0f
+    const val PANEL_SIDE_ANGLE_DEG = 30f
+    const val PANEL_BELOW_EYES_M = 0.2f
   }
 }

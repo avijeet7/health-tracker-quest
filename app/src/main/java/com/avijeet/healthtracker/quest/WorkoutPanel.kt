@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,17 +30,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.StateFlow
 
-const val PANEL_WIDTH_M = 1.1f
-const val PANEL_HEIGHT_M = 0.72f
+/*
+ * Panel size in the room. The SDK renders panels at 500 dp per meter, so 1.0 m x 0.66 m gives a
+ * 500 x 330 dp canvas: every layout below has to fit in that.
+ */
+const val PANEL_WIDTH_M = 1.0f
+const val PANEL_HEIGHT_M = 0.66f
 
 private val Accent = Color(0xFF4ADE80)
 private val RestColor = Color(0xFF60A5FA)
+private val PausedColor = Color(0xFFFBBF24)
 private val PanelBg = Color(0xE6121418)
 private val CardBg = Color(0xFF1F2329)
+private val TextDim = Color(0xFFB0B7C3)
+private val TextFaint = Color(0xFF8B93A1)
 
 @Composable
 fun WorkoutPanel(
@@ -54,9 +63,9 @@ fun WorkoutPanel(
   MaterialTheme(colorScheme = darkColorScheme(primary = Accent)) {
     Box(
         Modifier.fillMaxSize()
-            .clip(RoundedCornerShape(32.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(PanelBg)
-            .padding(32.dp)
+            .padding(16.dp)
     ) {
       when (val s = current) {
         Screen.Home -> HomeScreen(onStart, onRecenter)
@@ -70,18 +79,14 @@ fun WorkoutPanel(
 private fun HomeScreen(onStart: (Workout) -> Unit, onRecenter: () -> Unit) {
   Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-      Text("Choose a workout", fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color.White)
-      Spacer(Modifier.weight(1f))
-      SecondaryButton("Move panel here", onRecenter)
+      Column(Modifier.weight(1f)) {
+        Text("Choose a workout", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text("Clear some floor space around you first.", fontSize = 12.sp, color = TextDim)
+      }
+      SmallButton("Move panel here", onRecenter)
     }
-    Spacer(Modifier.height(8.dp))
-    Text(
-        "Clear some floor space around you before starting.",
-        fontSize = 22.sp,
-        color = Color(0xFFB0B7C3),
-    )
-    Spacer(Modifier.height(20.dp))
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Spacer(Modifier.height(10.dp))
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
       items(Workouts.all, key = { it.id }) { workout -> WorkoutCard(workout) { onStart(workout) } }
     }
   }
@@ -91,23 +96,23 @@ private fun HomeScreen(onStart: (Workout) -> Unit, onRecenter: () -> Unit) {
 private fun WorkoutCard(workout: Workout, onClick: () -> Unit) {
   Row(
       Modifier.fillMaxWidth()
-          .clip(RoundedCornerShape(24.dp))
+          .clip(RoundedCornerShape(14.dp))
           .background(CardBg)
           .clickable(onClick = onClick)
-          .padding(horizontal = 28.dp, vertical = 22.dp),
+          .padding(horizontal = 14.dp, vertical = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
   ) {
     Column(Modifier.weight(1f)) {
-      Text(workout.title, fontSize = 32.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+      Text(workout.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
       Text(
           "${workout.steps.size} exercises · ${formatMinutes(workout.totalSeconds)} · " +
               if (workout.standingOnly) "standing only" else "includes floor",
-          fontSize = 22.sp,
-          color = Color(0xFFB0B7C3),
+          fontSize = 12.sp,
+          color = TextDim,
       )
-      Text(workout.description, fontSize = 22.sp, color = Color(0xFF8B93A1))
+      Text(workout.description, fontSize = 12.sp, color = TextFaint)
     }
-    Text("Start ▶", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Accent)
+    Text("Start ▶", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Accent)
   }
 }
 
@@ -121,69 +126,90 @@ private fun RunningScreen(
   val (workout, state) = running
   val steps = workout.steps
   val step = steps[state.stepIndex.coerceIn(steps.indices)]
-  val color =
+
+  if (state.phase == Phase.Done) {
+    Column(
+        Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+      Text("Workout complete!", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color.White)
+      Text(
+          "${workout.title} · ${formatMinutes(workout.totalSeconds)}",
+          fontSize = 15.sp,
+          color = TextDim,
+      )
+      Spacer(Modifier.height(24.dp))
+      PrimaryButton("Back to workouts", onStop, Modifier.fillMaxWidth(0.7f))
+    }
+    return
+  }
+
+  val phaseColor =
       when (state.phase) {
         Phase.Work -> Accent
-        Phase.Rest,
-        Phase.GetReady -> RestColor
-        Phase.Done -> Accent
+        else -> RestColor
       }
+  val color = if (state.paused) PausedColor else phaseColor
   val label =
-      when (state.phase) {
-        Phase.GetReady -> "GET READY"
-        Phase.Work -> "EXERCISE ${state.stepIndex + 1} OF ${steps.size}"
-        Phase.Rest -> "REST · NEXT UP"
-        Phase.Done -> "DONE"
+      when {
+        state.paused -> "PAUSED"
+        state.phase == Phase.GetReady -> "GET READY"
+        state.phase == Phase.Rest -> "REST · NEXT UP"
+        else -> "EXERCISE"
       }
 
   Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-    Text(label, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = color)
-    Spacer(Modifier.height(4.dp))
-    if (state.phase == Phase.Done) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = color)
       Spacer(Modifier.weight(1f))
-      Text("Workout complete!", fontSize = 64.sp, fontWeight = FontWeight.Bold, color = Color.White)
-      Text(
-          "${workout.title} · ${formatMinutes(workout.totalSeconds)}",
-          fontSize = 28.sp,
-          color = Color(0xFFB0B7C3),
-      )
-      Spacer(Modifier.weight(1f))
-      PrimaryButton("Back to workouts", onStop, Modifier.fillMaxWidth())
-      return@Column
+      Text("${state.stepIndex + 1} / ${steps.size}", fontSize = 13.sp, color = TextDim)
     }
-
     Text(
         step.exercise.name,
-        fontSize = 56.sp,
+        fontSize = 28.sp,
         fontWeight = FontWeight.Bold,
         color = Color.White,
         textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
+    // The clock itself is a big pause/resume target too.
     Text(
         SessionClock.format(state.remainingMs),
-        fontSize = 140.sp,
+        modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onTogglePause).padding(horizontal = 20.dp),
+        fontSize = 76.sp,
+        lineHeight = 80.sp,
         fontWeight = FontWeight.Bold,
-        color = if (state.paused) Color(0xFF8B93A1) else color,
+        color = color,
     )
     LinearProgressIndicator(
         progress = {
           if (state.phaseDurationMs == 0L) 1f
           else 1f - state.remainingMs.toFloat() / state.phaseDurationMs
         },
-        modifier = Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)),
+        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
         color = color,
         trackColor = CardBg,
     )
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(8.dp))
     Text(
         (if (step.exercise.floor) "Floor exercise · " else "") + step.exercise.howTo,
-        fontSize = 24.sp,
-        color = Color(0xFFB0B7C3),
+        fontSize = 14.sp,
+        lineHeight = 18.sp,
+        color = TextDim,
         textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
     )
     Spacer(Modifier.weight(1f))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-      PrimaryButton(if (state.paused) "Resume" else "Pause", onTogglePause, Modifier.weight(1.4f))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      PrimaryButton(
+          if (state.paused) "▶  Resume" else "❚❚  Pause",
+          onTogglePause,
+          Modifier.weight(1.5f),
+          container = if (state.paused) Accent else PausedColor,
+      )
       SecondaryButton("Skip", onSkip, Modifier.weight(1f))
       SecondaryButton("Stop", onStop, Modifier.weight(1f))
     }
@@ -191,14 +217,19 @@ private fun RunningScreen(
 }
 
 @Composable
-private fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun PrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    container: Color = Accent,
+) {
   Button(
       onClick = onClick,
-      modifier = modifier.height(88.dp),
-      shape = RoundedCornerShape(24.dp),
-      colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black),
+      modifier = modifier.height(48.dp),
+      shape = RoundedCornerShape(14.dp),
+      colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = Color.Black),
   ) {
-    Text(text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+    Text(text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
   }
 }
 
@@ -206,11 +237,24 @@ private fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier 
 private fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
   Button(
       onClick = onClick,
-      modifier = modifier.height(88.dp),
-      shape = RoundedCornerShape(24.dp),
+      modifier = modifier.height(48.dp),
+      shape = RoundedCornerShape(14.dp),
       colors = ButtonDefaults.buttonColors(containerColor = CardBg, contentColor = Color.White),
   ) {
-    Text(text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+    Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+  }
+}
+
+@Composable
+private fun SmallButton(text: String, onClick: () -> Unit) {
+  Button(
+      onClick = onClick,
+      modifier = Modifier.height(34.dp),
+      shape = RoundedCornerShape(10.dp),
+      contentPadding = PaddingValues(horizontal = 12.dp),
+      colors = ButtonDefaults.buttonColors(containerColor = CardBg, contentColor = Color.White),
+  ) {
+    Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
   }
 }
 

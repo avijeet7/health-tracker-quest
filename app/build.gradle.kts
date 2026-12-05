@@ -43,6 +43,7 @@ dependencies {
   implementation(libs.meta.spatial.sdk.base)
   implementation(libs.meta.spatial.sdk.toolkit)
   implementation(libs.meta.spatial.sdk.vr)
+  implementation(libs.meta.spatial.sdk.isdk)
   implementation(libs.meta.spatial.sdk.compose)
   debugImplementation(libs.meta.spatial.sdk.castinputforward)
 
