@@ -13,11 +13,10 @@ import com.meta.spatial.core.Query
 import com.meta.spatial.core.SpatialFeature
 import com.meta.spatial.core.SpatialSDKExperimentalAPI
 import com.meta.spatial.core.Vector3
-import com.meta.spatial.isdk.IsdkGrabbable
-import com.meta.spatial.isdk.IsdkPanelGrabHandle
 import com.meta.spatial.runtime.ButtonBits
 import com.meta.spatial.toolkit.AppSystemActivity
 import com.meta.spatial.toolkit.Controller
+import com.meta.spatial.toolkit.ControllerType
 import com.meta.spatial.toolkit.DpPerMeterDisplayOptions
 import com.meta.spatial.toolkit.PanelRegistration
 import com.meta.spatial.toolkit.PanelStyleOptions
@@ -41,9 +40,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Mixed-reality workout timer: passthrough on, one floating panel in the user's room, voice and
- * beep cues. The panel sits off to the side at a comfortable distance; pinch and hold it anywhere
- * that isn't a button (or the Move button, or the handle bar under it) to drag it, release to
- * leave it there.
+ * beep cues. The panel sits off to the side at a comfortable distance; hold "Hold to move panel"
+ * (pinch, trigger or grip) and point to drag it, let go to leave it there.
  */
 class WorkoutActivity : AppSystemActivity() {
   private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -76,10 +74,8 @@ class WorkoutActivity : AppSystemActivity() {
     panel =
         Entity.createPanelEntity(
             R.id.workout_panel,
+            // Moved only with its "Hold to move panel" button (no system grab bar).
             Transform(Pose(Vector3(0.9f, 1.4f, -1.8f))),
-            // A grab bar under the panel (like Horizon OS windows): pinch or grip it and drag.
-            IsdkGrabbable(),
-            IsdkPanelGrabHandle(),
         )
     trainer = Trainer.create(assets.list(""), systemManager.findSystem<SceneObjectSystem>())
     trainer?.let { t ->
@@ -115,7 +111,12 @@ class WorkoutActivity : AppSystemActivity() {
 
   // ---- Moving the panel: pinch/press and hold on it, it follows your pointer, release to drop. ----
 
-  private class Drag(val pointer: Entity, val distance: Float, val offset: Vector3)
+  /**
+   * [distance] along the pointer ray to the grabbed spot; [grabRight]/[grabUp] where that spot is on
+   * the panel, from its center along the panel's right and up axes. Keeping the grabbed spot (the
+   * Move button) exactly under the ray means the press is never lost while dragging.
+   */
+  private class Drag(val pointer: Entity, val distance: Float, val grabRight: Float, val grabUp: Float)
 
   private var drag: Drag? = null
   @Volatile private var dragStartPending = false
@@ -152,37 +153,52 @@ class WorkoutActivity : AppSystemActivity() {
       return
     }
     val p = pointer.getComponent<Transform>().transform
-    val fwd = (p.q * Vector3.Forward)
+    val panelPose = panelEntity.getComponent<Transform>().transform
+    val fwd = p.q * Vector3.Forward
     val toPanel = panelPos - p.t
     val distance = (toPanel.x * fwd.x + toPanel.y * fwd.y + toPanel.z * fwd.z).coerceAtLeast(0.3f)
-    // Keep the spot you grabbed under your pointer, rather than snapping the panel's center to it.
     val hit = p.t + fwd * distance
-    drag = Drag(pointer, distance, panelPos - hit)
+    val right = panelRight(panelPose.q)
+    val fromCenter = hit - panelPos
+    drag =
+        Drag(
+            pointer,
+            distance,
+            grabRight = fromCenter.x * right.x + fromCenter.z * right.z,
+            grabUp = fromCenter.y,
+        )
     _panelMoving.value = true
-    Log.i(TAG, "Panel drag started with ${pointer.getComponent<Controller>().type}")
+    val c = pointer.getComponent<Controller>()
+    Log.i(TAG, "Panel drag started: ${c.type}, buttons=${c.buttonState}, distance=$distance")
   }
 
   private fun updateDrag(d: Drag, head: Pose) {
     val c = d.pointer.tryGetComponent<Controller>()
     val panelEntity = panel
-    val held = dragHeldByUi || (c != null && isHolding(c))
+    // Held while the Move button reports the press, or (controllers) while trigger/grip is down.
+    val held = dragHeldByUi || (c != null && c.type == ControllerType.CONTROLLER && isHolding(c))
     if (c == null || !c.isActive || !held || panelEntity == null) {
       drag = null
       _panelMoving.value = false
+      Log.i(TAG, "Panel drag ended")
       return
     }
     val p = d.pointer.getComponent<Transform>().transform
-    val target = p.t + (p.q * Vector3.Forward) * d.distance + d.offset
-    val current = panelEntity.getComponent<Transform>().transform.t
-    // Ease toward the target so hand-tracking jitter doesn't shake the panel.
-    val pos =
+    val hit = p.t + (p.q * Vector3.Forward) * d.distance
+    // Turn the panel to face the user, then place it so the grabbed spot sits exactly on the ray.
+    val rotation = facing(head, hit)
+    val right = panelRight(rotation)
+    val center =
         Vector3(
-            current.x + (target.x - current.x) * DRAG_SMOOTHING,
-            (current.y + (target.y - current.y) * DRAG_SMOOTHING).coerceIn(0.4f, 2.6f),
-            current.z + (target.z - current.z) * DRAG_SMOOTHING,
+            hit.x - right.x * d.grabRight,
+            (hit.y - d.grabUp).coerceIn(0.4f, 2.6f),
+            hit.z - right.z * d.grabRight,
         )
-    panelEntity.setComponent(Transform(Pose(pos, facing(head, pos))))
+    panelEntity.setComponent(Transform(Pose(center, rotation)))
   }
+
+  /** The panel's horizontal right axis for an upright [rotation]. */
+  private fun panelRight(rotation: Quaternion): Vector3 = flat(rotation * Vector3.Right) ?: Vector3(1f, 0f, 0f)
 
   private fun isHolding(c: Controller): Boolean =
       (c.buttonState and
@@ -297,8 +313,6 @@ class WorkoutActivity : AppSystemActivity() {
     const val PANEL_DISTANCE_M = 2.0f
     const val PANEL_SIDE_ANGLE_DEG = 30f
     const val PANEL_BELOW_EYES_M = 0.2f
-    /** Fraction of the way to the pointer target the panel moves each frame while dragged. */
-    const val DRAG_SMOOTHING = 0.35f
     // The trainer stands on the floor to the left, opposite the panel.
     const val TRAINER_DISTANCE_M = 2.3f
     const val TRAINER_SIDE_ANGLE_DEG = -25f
